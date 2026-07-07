@@ -65,7 +65,6 @@ def get_latest_json_file(folder_path):
     latest_file = max(json_files, key=lambda x: int(x.split('_')[1].split('.')[0]))
     return os.path.join(folder_path, latest_file)
 
-
 def get_static_camera_to_flange_pose():
     """
     获取固化的相机到法兰的外参位姿数据（手眼标定结果）
@@ -102,8 +101,8 @@ def transform_pose(A_pose, T_CF):
     """
     将相机坐标系下的 7维位姿向量 A 转换到法兰坐标系下的 7维位姿向量 B
     
-    :param A_pose: [x, y, z, qw, qx, qy, qz] 
-                   注意：输入的位置单位为 m，姿态四元数为 (w, x, y, z) 格式
+    :param A_pose: [x, y, z, qw, qx, qy, qz]  注意：输入的位置单位为 m，姿态四元数为 (w, x, y, z) 格式
+    
     :param T_CF: 相机到法兰的 4x4 齐次变换矩阵 (内部位置单位采用米 m)
     
     :return: B_pose: [x, y, z, qw, qx, qy, qz] (单位为 m 和 rad)
@@ -167,8 +166,6 @@ def offset_along_workpiece_z(B_pose, offset_distance):
     # 3. 进行平移计算,C=B点坐标+法兰系下解析出来的偏移量，最终计算出来C
     C_pose[0:3] = np.array(B_pose[0:3]) + workpiece_z_in_flange * offset_distance
     return C_pose
-
-
 
 def load_workpiece_coords(folder_path):
     """
