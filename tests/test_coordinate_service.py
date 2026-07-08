@@ -208,6 +208,7 @@ class TestCoordinateService:
 
 if __name__ == "__main__":
     tester = TestCoordinateService()
+    results = tester.test_phase_one_alignment()    
     results = tester.run_all_tests()
     
     for result in results:
