@@ -126,7 +126,7 @@ def main():
         manager.get_pose_base()
 
         print("\n======= 8. 插入螺丝孔 =======")
-        manager.move_tool_relative(dz_mm=15)
+        manager.move_tool_relative(dz_mm=20)
 
         print("\n======= 9. 是否返回采样位置 =======")
         #用户操作是否需要返回初始位置
