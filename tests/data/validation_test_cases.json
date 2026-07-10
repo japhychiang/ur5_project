@@ -1,0 +1,61 @@
+{
+    "name": "data_validation",
+    "test_cases": [
+        {
+            "name": "data_empty_null",
+            "input": null,
+            "expected_valid": false,
+            "expected_message": "视觉数据为空"
+        },
+        {
+            "name": "data_empty_array",
+            "input": [],
+            "expected_valid": false,
+            "expected_message": "视觉数据为空"
+        },
+        {
+            "name": "data_with_null_element",
+            "input": [
+                [-0.1, 0.0, 0.3, 0.7, 0.0, 0.0, 0.7],
+                null,
+                [-0.08, 0.0, 0.3, 0.7, 0.0, 0.0, 0.7],
+                [-0.08, 0.05, 0.3, 0.7, 0.0, 0.0, 0.7]
+            ],
+            "min_required": 3,
+            "expected_valid": true,
+            "expected_count": 3
+        },
+        {
+            "name": "data_insufficient",
+            "input": [
+                [-0.1, 0.0, 0.3, 0.7, 0.0, 0.0, 0.7]
+            ],
+            "min_required": 4,
+            "expected_valid": false,
+            "expected_message": "有效数据不足"
+        },
+        {
+            "name": "data_non_unit_quaternion",
+            "input": [
+                [-0.1, 0.0, 0.3, 1.414, 0.0, 0.0, 1.414],
+                [-0.08, 0.0, 0.3, 0.7, 0.0, 0.0, 0.7],
+                [-0.08, 0.05, 0.3, 0.7, 0.0, 0.0, 0.7],
+                [-0.1, 0.05, 0.3, 0.7, 0.0, 0.0, 0.7]
+            ],
+            "expected_valid": true,
+            "expected_count": 4
+        },
+        {
+            "name": "data_format_error",
+            "input": [
+                [-0.1, 0.0, 0.3],
+                [-0.08, 0.0, 0.3, 0.7, 0.0, 0.0, 0.7],
+                [-0.08, 0.05, 0.3, 0.7, 0.0, 0.0, 0.7],
+                [-0.1, 0.05, 0.3, 0.7, 0.0, 0.0, 0.7]
+            ],
+            "min_required": 3,
+            "expected_valid": true,
+            "expected_count": 3
+        }
+    ]
+}
