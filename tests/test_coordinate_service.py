@@ -25,8 +25,22 @@ class TestCoordinateService:
     def test_phase_one_alignment(self):
         test_data = self.load_test_data('phase_one_test_data.json')
         
+        print(f"\n=== 阶段一：姿态对齐测试 ===")
+        print(f"原始数据（相机坐标系）:")
+        for i, point in enumerate(test_data['input']):
+            print(f"  点{i+1}: x={point[0]:.6f}, y={point[1]:.6f}, z={point[2]:.6f}")
+
         result, is_success, msg = self.cs.phase_one_alignment(test_data['input'])
         
+        print(f"\n计算结果:")
+        print(f"  is_success: {is_success}")
+        print(f"  message: {msg}")
+        
+        if is_success:
+            print(f"  center_pose（相机坐标系）: {result['center_pose'][:3]}")
+            print(f"  orientation_euler_deg（法兰坐标系）: {result['orientation_euler_deg']}")
+            print(f"  flange_pose（法兰坐标系）: {result['flange_pose']}")
+
         test_result = {
             'test_name': '阶段一：姿态对齐测试',
             'success': is_success,
@@ -49,7 +63,7 @@ class TestCoordinateService:
             orient_check = np.all(orient_diff < tolerance_deg)
             
             test_result['details'].append({
-                'item': '4孔中心位置',
+                'item': '4孔中心位置（相机坐标系）',
                 'actual': center_pose[:3],
                 'expected': expected_center[:3],
                 'diff_mm': pos_diff.tolist(),
@@ -58,7 +72,7 @@ class TestCoordinateService:
             })
             
             test_result['details'].append({
-                'item': '工件姿态（欧拉角）',
+                'item': '工件姿态（法兰坐标系欧拉角）',
                 'actual': euler_deg,
                 'expected': expected_euler,
                 'diff_deg': orient_diff.tolist(),
@@ -209,11 +223,15 @@ class TestCoordinateService:
 if __name__ == "__main__":
     tester = TestCoordinateService()
     results = tester.test_phase_one_alignment()    
-    results = tester.run_all_tests()
-    
-    for result in results:
-        print(f"\n{result['test_name']}: {'✓ 通过' if result['success'] else '✗ 未通过'}")
-        if 'details' in result:
-            for detail in result['details']:
+    # results = tester.run_all_tests()
+   
+    if results:
+        print(f"\n测试结果: {'✓ 通过' if results['success'] else '✗ 未通过'}")
+        print(f"消息: {results['message']}")
+        if 'details' in results:
+            for detail in results['details']:
                 status = '✓' if detail.get('pass', True) else '✗'
-                print(f"  {status} {detail.get('item', detail.get('case_name', ''))}")
+                item_name = detail.get('item', detail.get('case_name', ''))
+                print(f"  {status} {item_name}")
+    #             status = '✓' if detail.get('pass', True) else '✗'
+    #             print(f"  {status} {detail.get('item', detail.get('case_name', ''))}")

@@ -21,10 +21,14 @@ def get_transform_matrix(pose_data):
         tuple: (变换矩阵T, 旋转矩阵R, 平移向量t)
     """
     # 提取平移向量（位置部分）
+    q = np.array(pose_data[3:])
+    q_normalized = q / np.linalg.norm(q)
+    #使用变量重新组合为列表，包含平移和四元数的归一化值；最后return变量
+    pose = pose_data[:3] + q_normalized.tolist()
     t = np.array(pose_data[0:3])
     
     # 提取四元数，注意scipy的四元数顺序是 [qx, qy, qz, qw]
-    qw, qx, qy, qz = pose_data[3], pose_data[4], pose_data[5], pose_data[6]
+    qw, qx, qy, qz = pose[3], pose[4], pose[5], pose[6]
     
     # 从四元数构建旋转矩阵
     rot = R.from_quat([qx, qy, qz, qw])
@@ -95,10 +99,65 @@ def validate_vision_data(vision_data, min_required=4):
     return valid_data, True, "数据有效"
 
 
+def average_quaternions(quaternions):
+    """
+    稳健的四元数平均方法
+    
+    参数：
+        quaternions: 四元数列表，每个四元数格式为 [qw, qx, qy, qz]
+    
+    返回：
+        np.ndarray: 平均后的四元数 [qw, qx, qy, qz]
+    
+    算法原理：
+        1. 将所有四元数转换为旋转矩阵
+        2. 对旋转矩阵进行简单平均
+        3. 使用SVD分解正交化（确保结果为有效旋转矩阵）
+        4. 确保行列式为+1（右旋）
+        5. 转换回四元数
+        
+        优点：避免四元数符号歧义问题（q和-q表示同一旋转）
+              在旋转矩阵空间中进行平均更具几何意义
+              数值稳定性好
+    """
+    n = len(quaternions)
+    if n == 0:
+        return np.array([1, 0, 0, 0])
+    if n == 1:
+        return np.array(quaternions[0])
+    
+    # 1. 将所有四元数转换为旋转矩阵并累加
+    R_sum = np.zeros((3, 3))
+    for q in quaternions:
+        # 四元数格式：[qw, qx, qy, qz]，scipy期望格式：[qx, qy, qz, qw]
+        qw, qx, qy, qz = q[0], q[1], q[2], q[3]
+        rot = R.from_quat([qx, qy, qz, qw])
+        R_sum += rot.as_matrix()
+    
+    # 2. 计算平均旋转矩阵
+    R_avg = R_sum / n
+    
+    # 3. 使用SVD分解正交化，确保结果为有效旋转矩阵
+    U, S, Vt = np.linalg.svd(R_avg)
+    R_avg_ortho = U @ Vt
+    
+    # 4. 确保行列式为+1（右旋旋转，避免镜像）
+    if np.linalg.det(R_avg_ortho) < 0:
+        U[:, -1] = -U[:, -1]
+        R_avg_ortho = U @ Vt
+    
+    # 5. 转换回四元数
+    rot_avg = R.from_matrix(R_avg_ortho)
+    q_avg = rot_avg.as_quat()  # [qx, qy, qz, qw]
+    
+    # 返回格式：[qw, qx, qy, qz]
+    return np.array([q_avg[3], q_avg[0], q_avg[1], q_avg[2]])
+
+
 def calculate_workpiece_orientation(vision_data):
     """
-    基于4个特征点计算工件姿态旋转矩阵
-    通过两组对角点构建平面，计算平面的法向量和坐标轴方向
+    从视觉检测数据中提取工件姿态旋转矩阵
+    通过旋转矩阵平均法计算工件的姿态（稳健方法）
     
     参数：
         vision_data: 4组视觉检测数据，每组为 [x, y, z, qw, qx, qy, qz]
@@ -107,13 +166,8 @@ def calculate_workpiece_orientation(vision_data):
         np.ndarray: 3x3旋转矩阵
     
     算法原理：
-        假设4个点构成矩形，P1-P2-P4-P3-P1
-        edge1 = P2 - P1（水平边）
-        edge2 = P4 - P1（垂直边）
-        normal = cross(edge1, edge2)（平面法线，作为Z轴）
-        x_axis = normalize(edge1)（X轴）
-        y_axis = cross(normal, x_axis)（Y轴）
-        z_axis = cross(x_axis, y_axis)（确保正交的Z轴）
+        视觉检测数据中每个特征点都包含四元数表示的姿态信息
+        使用旋转矩阵平均法计算综合姿态，避免四元数符号歧义问题
     """
     # 1. 数据验证
     valid_data, is_valid, msg = validate_vision_data(vision_data, min_required=4)
@@ -121,48 +175,17 @@ def calculate_workpiece_orientation(vision_data):
         logger.error(f"视觉数据验证失败: {msg}")
         raise ValueError(f"视觉数据验证失败: {msg}")
     
-    # 2. 提取4个特征点的位置坐标
-    points = np.array([item[:3] for item in valid_data])
+    # 2. 提取所有特征点的四元数
+    quaternions = [item[3:] for item in valid_data]
     
-    # 3. 定义4个点：假设顺序为左上角、右上角、左下角、右下角
-    P1, P2, P3, P4 = points[0], points[1], points[2], points[3]
+    # 3. 使用稳健的旋转矩阵平均法计算平均四元数
+    avg_quat = average_quaternions(quaternions)
     
-    # 4. 构建两条边向量
-    edge1 = P2 - P1  # 上边向量（从左上到右上）
-    edge2 = P4 - P1  # 左边向量（从左上到左下）
-    
-    # 5. 计算平面法线向量（作为Z轴方向）
-    normal = np.cross(edge1, edge2)
-    normal_norm = np.linalg.norm(normal)
-    
-    # 处理法线向量为0的特殊情况（点共线）
-    if normal_norm < 1e-10:
-        normal = np.array([0, 0, 1])  # 默认Z轴向上
-    else:
-        normal = normal / normal_norm
-    
-    # 6. 计算X轴方向（沿edge1方向）
-    x_axis = edge1
-    x_norm = np.linalg.norm(x_axis)
-    if x_norm < 1e-10:
-        x_axis = np.array([1, 0, 0])  # 默认X轴
-    else:
-        x_axis = x_axis / x_norm
-    
-    # 7. 计算Y轴方向（垂直于X轴和Z轴）
-    y_axis = np.cross(normal, x_axis)
-    y_norm = np.linalg.norm(y_axis)
-    if y_norm < 1e-10:
-        y_axis = np.array([0, 1, 0])  # 默认Y轴
-    else:
-        y_axis = y_axis / y_norm
-    
-    # 8. 重新计算Z轴，确保三个坐标轴正交
-    z_axis = np.cross(x_axis, y_axis)
-    z_axis = z_axis / np.linalg.norm(z_axis)
-    
-    # 9. 构建旋转矩阵（每列为一个坐标轴）
-    R_matrix = np.column_stack([x_axis, y_axis, z_axis])
+    # 4. 将四元数转换为旋转矩阵
+    # 四元数格式：[qw, qx, qy, qz]，scipy期望格式：[qx, qy, qz, qw]
+    qw, qx, qy, qz = avg_quat[0], avg_quat[1], avg_quat[2], avg_quat[3]
+    rot = R.from_quat([qx, qy, qz, qw])
+    R_matrix = rot.as_matrix()
     
     return R_matrix
 

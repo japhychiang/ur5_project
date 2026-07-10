@@ -22,12 +22,13 @@ class Logger:
             '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
         )
         
-        file_handler = logging.FileHandler(Config.LOG_FILE)
+        file_handler = logging.FileHandler(Config.LOG_FILE, encoding='utf-8')
         file_handler.setFormatter(formatter)
         self.logger.addHandler(file_handler)
         
         console_handler = logging.StreamHandler()
         console_handler.setFormatter(formatter)
+        console_handler.setStream(open('CON', 'w', encoding='utf-8'))
         self.logger.addHandler(console_handler)
     
     def debug(self, message):

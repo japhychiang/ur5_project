@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import numpy as np
 from utils.config import Config
 from utils.logger import Logger
@@ -22,7 +27,7 @@ class CoordinateService:
     """
     视觉坐标转换服务类
     负责相机坐标系、法兰坐标系、工具坐标系之间的坐标转换
-    实现两阶段算法：阶段一姿态对齐、阶段二中心拟合
+    实现两阶段算法：阶段   一姿态对齐、阶段二中心拟合
     """
     
     def __init__(self):
@@ -54,9 +59,9 @@ class CoordinateService:
             
             # 2. 计算4孔中心点的位姿（平均位置 + 平均四元数）
             center_pose = calculate_point_center_pose(vision_data)
-            
+            print(f'4孔中心位姿: {center_pose}')
+
             # 3. 计算工件姿态旋转矩阵（基于4个特征点的几何关系）
-            #    通过两组对角点构建边向量，计算法线和坐标轴方向
             R_matrix = calculate_workpiece_orientation(vision_data)
             
             # 4. 将旋转矩阵转换为欧拉角（单位：度），便于人工理解和调试
