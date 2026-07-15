@@ -19,6 +19,16 @@ class Config:
         0.706184
     ]
     
+    TARGET_POSE = [
+        0.0,   # x (m) - 目标位置X坐标
+        0.0,   # y (m) - 目标位置Y坐标
+        0.0,   # z (m) - 目标位置Z坐标
+        1.0,   # qw    - 目标姿态四元数实部（无旋转）
+        0.0,   # qx    - 目标姿态四元数虚部X
+        0.0,   # qy    - 目标姿态四元数虚部Y
+        0.0    # qz    - 目标姿态四元数虚部Z
+    ]
+    
     SOFT_LIMIT_X_MIN = -0.8
     SOFT_LIMIT_X_MAX = 0.8
     SOFT_LIMIT_Y_MIN = -0.8
@@ -31,6 +41,8 @@ class Config:
     
     MAX_VISION_RETRIES = 3
     VISION_RETRY_INTERVAL = 3
+    
+    VISION_RESULT_FOLDER = r"E:\center-refrac\1"
     
     LOG_LEVEL = "INFO"
     LOG_FILE = "application.log"
