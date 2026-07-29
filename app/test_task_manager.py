@@ -162,6 +162,6 @@ def test_return_to_sample_point():
 
 
 if __name__ == "__main__":
-    test_assembly_flow()
+   test_assembly_flow()
     # test_robot_movement()
    # test_return_to_sample_point()

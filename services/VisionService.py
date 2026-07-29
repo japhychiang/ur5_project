@@ -211,7 +211,8 @@ class VisionService:
             latest_file = max(json_files, key=lambda x: int(x.split('_')[1].split('.')[0]))
             file_path = os.path.join(folder_path, latest_file)
             
-            logger.info(f"读取视觉结果文件: {file_path}")
+            #记录读取的文件路径和文件名，方便调试
+            logger.info(f"读取视觉结果文件: {file_path}，文件名: {latest_file}")
             
             # 读取并解析JSON文件
             with open(file_path, 'r') as f:
@@ -220,7 +221,11 @@ class VisionService:
             # 验证数据格式
             if not isinstance(data, list) or len(data) == 0:
                 return None, False, "视觉结果数据为空"
-            
+
+            #这里增加程序，将已经读取的文件，名称改为converted_文件名
+            os.rename(file_path, os.path.join(folder_path, f"converted_{latest_file}"))
+            logger.info(f"已将文件重命名为: {os.path.join(folder_path, f'converted_{latest_file}')}")
+
             return data, True, "读取成功"
         
         except FileNotFoundError:
@@ -243,3 +248,10 @@ class VisionService:
     def disconnect(self):
         """断开与视觉系统的TCP连接"""
         self.tcp_client.disconnect()
+
+
+#测试
+if __name__ == "__main__":
+
+    vision_service = VisionService()
+    vision_service.load_vision_result(r"E:\center-refrac\1")

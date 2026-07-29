@@ -155,6 +155,8 @@ class TaskManager:
             delta_rpy_deg[1],  # dry (deg)
             delta_rpy_deg[2]   # drz (deg)
         ]
+
+        
         
         if not self.robot.move_relative(delta_pose):
             return {'success': False, 'message': '姿态调整失败'}
