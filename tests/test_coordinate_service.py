@@ -35,11 +35,11 @@ class TestCoordinateService:
         print(f"\n计算结果:")
         print(f"  is_success: {is_success}")
         print(f"  message: {msg}")
-        
+
         if is_success:
-            print(f"  center_pose（相机坐标系）: {result['center_pose'][:3]}")
-            print(f"  orientation_euler_deg（法兰坐标系）: {result['orientation_euler_deg']}")
+            print(f"  center_pose（相机坐标系）: {result['center_pose']}")
             print(f"  flange_pose（法兰坐标系）: {result['flange_pose']}")
+            print(f"  delta_pose（法兰坐标系）: {result['delta_pose']}")
 
         test_result = {
             'test_name': '阶段一：姿态对齐测试',
@@ -51,13 +51,13 @@ class TestCoordinateService:
         if is_success:
             center_pose = result['center_pose']
             expected_center = test_data['expected_center']
-            euler_deg = result['orientation_euler_deg']
-            expected_euler = test_data['expected_orientation_deg']
+            delta_pose = result['delta_pose']
+            expected_delta = test_data['expected_orientation_deg']
             tolerance_mm = test_data['tolerance_mm']
             tolerance_deg = test_data['tolerance_deg']
             
             pos_diff = np.abs(np.array(center_pose[:3]) - np.array(expected_center[:3])) * 1000
-            orient_diff = np.abs(np.array(euler_deg) - np.array(expected_euler))
+            orient_diff = np.abs(np.array(delta_pose) - np.array(expected_delta))
             
             pos_check = np.all(pos_diff < tolerance_mm)
             orient_check = np.all(orient_diff < tolerance_deg)
@@ -72,9 +72,9 @@ class TestCoordinateService:
             })
             
             test_result['details'].append({
-                'item': '工件姿态（法兰坐标系欧拉角）',
-                'actual': euler_deg,
-                'expected': expected_euler,
+                'item': '工件姿态（法兰坐标系偏差）',
+                'actual': delta_pose,
+                'expected': expected_delta,
                 'diff_deg': orient_diff.tolist(),
                 'tolerance_deg': tolerance_deg,
                 'pass': orient_check
@@ -89,7 +89,7 @@ class TestCoordinateService:
         test_data = self.load_test_data('phase_two_test_data.json')
         
         vision_data_list = [test_data['input']] * 4
-        
+
         result, is_success, msg = self.cs.phase_two_fitting(vision_data_list)
         
         test_result = {
@@ -222,16 +222,17 @@ class TestCoordinateService:
 
 if __name__ == "__main__":
     tester = TestCoordinateService()
-    results = tester.test_phase_one_alignment()    
+    results_one = tester.test_phase_one_alignment()   
+    results_two = tester.test_phase_two_fitting()  
     # results = tester.run_all_tests()
    
-    if results:
-        print(f"\n测试结果: {'✓ 通过' if results['success'] else '✗ 未通过'}")
-        print(f"消息: {results['message']}")
-        if 'details' in results:
-            for detail in results['details']:
-                status = '✓' if detail.get('pass', True) else '✗'
-                item_name = detail.get('item', detail.get('case_name', ''))
-                print(f"  {status} {item_name}")
+    # if results:
+    #     print(f"\n测试结果: {'✓ 通过' if results['success'] else '✗ 未通过'}")
+    #     print(f"消息: {results['message']}")
+    #     if 'details' in results:
+    #         for detail in results['details']:
     #             status = '✓' if detail.get('pass', True) else '✗'
-    #             print(f"  {status} {detail.get('item', detail.get('case_name', ''))}")
+    #             item_name = detail.get('item', detail.get('case_name', ''))
+    #             print(f"  {status} {item_name}")
+    # #             status = '✓' if detail.get('pass', True) else '✗'
+    # #             print(f"  {status} {detail.get('item', detail.get('case_name', ''))}")
