@@ -52,6 +52,8 @@ class TestVisionService:
         
         expected_values = {
             'SUCCESS': 1,
+            'INVALID_COMMAND': 2,
+            'PROJECT_NOT_LOADED': 3,
             'NO_POINT_CLOUD': 4,
             'NO_RESULT': 5,
             'PLAN_FAILED': 6,
@@ -191,11 +193,14 @@ class TestVisionService:
 
 if __name__ == "__main__":
     tester = TestVisionService()
-    results = tester.run_all_tests()
+    # results = tester.run_all_tests()
     
-    for result in results:
-        print(f"\n{result['test_name']}: {'✓ 通过' if result['success'] else '✗ 未通过'}")
-        if 'details' in result:
-            for detail in result['details']:
-                status = '✓' if detail.get('pass', True) else '✗'
-                print(f"  {status} {detail.get('item', '')}")
+    # for result in results:
+    #     print(f"\n{result['test_name']}: {'✓ 通过' if result['success'] else '✗ 未通过'}")
+    #     if 'details' in result:
+    #         for detail in result['details']:
+    #             status = '✓' if detail.get('pass', True) else '✗'
+    #             print(f"  {status} {detail.get('item', '')}")
+
+
+    tester.test_trigger_with_retry()

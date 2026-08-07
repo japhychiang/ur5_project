@@ -13,7 +13,7 @@ class Logger:
             cls._instance = super().__new__(cls)
             cls._instance._init_logger()
         return cls._instance
-    
+       
     def _init_logger(self):
         self.logger = logging.getLogger(__name__)
         self.logger.setLevel(getattr(logging, Config.LOG_LEVEL))
@@ -44,4 +44,4 @@ class Logger:
         self.logger.error(message)
     
     def critical(self, message):
-        self.logger.critical(message)
+        self.logger.critical(message)   
