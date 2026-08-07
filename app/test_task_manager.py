@@ -73,7 +73,7 @@ def test_robot_movement():
     initial_pose = robot.get_tcp_pose()
     print(f"  初始位姿(mm/deg): {initial_pose}")
 
-    target_pose = [ -328.52, 110.67, 319.09, 147.19,-105.30,7.42 ]
+    target_pose = [-695.85, -232.89, 273.72, 170.80, -52.89, 1.2]
     robot.move_to(target_pose)
     
     current_pose = robot.get_tcp_pose()
@@ -116,7 +116,7 @@ def test_return_to_sample_point():
     print("\n[测试1] 连接机器人")
     robot.connect()
     
-    sample_point_pose = [-453.55, -198.15, 480.67, 173.30, -47.24, 0.34]
+    sample_point_pose = [-695.85, -232.89, 273.72, 170.80, -52.89, 1.2]
     print(f"\n[测试2] 设置采样点 'home_position'")
     print(f"  采样点位姿(mm/deg): {sample_point_pose}")
     robot.set_sample_point('home_position', sample_point_pose)
@@ -125,7 +125,7 @@ def test_return_to_sample_point():
     current_pose = robot.get_tcp_pose()
     print(f"  当前位姿(mm/deg): {current_pose}")
     
-    other_pose = [ -328.52, 110.67, 319.09, 147.19,-105.30,7.42]
+    other_pose =[-695.85, -232.89, 350.0, 170.80, -52.89, 1.2]
     robot.move_to(other_pose)
     
     current_pose = robot.get_tcp_pose()
@@ -162,6 +162,6 @@ def test_return_to_sample_point():
 
 
 if __name__ == "__main__":
-    test_assembly_flow()
+   # test_assembly_flow()
     # test_robot_movement()
-   # test_return_to_sample_point()
+    test_return_to_sample_point()

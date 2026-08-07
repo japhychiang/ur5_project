@@ -17,10 +17,8 @@ import numpy as np
 def pose_to_homogeneous(pose):
     """
     将TCP位姿转换为4x4齐次变换矩阵
-    
     参数：
-        pose: [x, y, z, rx, ry, rz]，单位：mm, deg
-    
+        pose: [x, y, z, rx, ry, rz]，单位：mm, deg   
     返回：
         np.ndarray: 4x4齐次变换矩阵
     """

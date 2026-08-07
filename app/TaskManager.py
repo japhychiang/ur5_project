@@ -117,7 +117,7 @@ class TaskManager:
         
         # 步骤1：绝对位置移动至4孔采集点（mm/deg）
         print("\n[步骤1] 绝对位置移动至4孔采集点")
-        capture_pose = [-453.55, -198.15, 480.67, 173.30, -47.24, 0.34]
+        capture_pose = [-695.85, -232.89, 273.72, 170.80, -52.89, 1.2]
         print(f"  目标位姿(mm/deg): {capture_pose}")
         
         if not self.robot.move_to(capture_pose):

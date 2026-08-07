@@ -51,7 +51,7 @@ class UR5Adapter(RobotInterface):
     实现RobotInterface定义的接口，基于RTDE进行实际通信
     """
 
-    def __init__(self, robot_ip="192.168.0.10"):
+    def __init__(self, robot_ip="192.168.2.50"):
         """
         初始化UR5适配器
         
@@ -545,3 +545,15 @@ class UR5Adapter(RobotInterface):
                 return False
         
         return True
+
+
+     #定义一个UR5的功能，获取当前TCP位姿，然后转为齐次变换矩阵，要注意TCP的位姿顺序
+    def UR5tcp_transform_homogeneous(self):
+        """
+        获取当前TCP位姿的齐次变换矩阵
+        
+        返回：
+            np.ndarray: 4x4齐次变换矩阵
+        """
+        current_pose = self.get_tcp_pose()
+        return pose_to_homogeneous(current_pose)
