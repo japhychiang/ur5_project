@@ -9,8 +9,10 @@ class Config:
     VISION_IP = "127.0.0.1"
     VISION_PORT = 50000
 
-    CAMERA_TO_FLANGE_POSE = [-0.038834, 0.212986, -0.119210, 0.006513, -0.000003, 0.001020, 0.999978]
+    CAMERA_TO_FLANGE_POSE = [-0.092060435577906,0.19431235048899623,0.10130028926579371,-0.12354835749607167,0.0023190026671328825,0.0038844513715616457,0.9923282403641421]
     
+    # CAMERA_TO_FLANGE_POSE = [0.118718,0.040764,0.085525,0.707883,-0.010377,-0.009907,0.706184]
+  
     TARGET_POSE = [
         0.0,   # x (m) - 目标位置X坐标
         0.0,   # y (m) - 目标位置Y坐标
@@ -40,5 +42,5 @@ class Config:
     # 文件内容为 dict 格式：{"x","y","z","rx","ry","rz"}，单位：mm 和 deg
     FLANGE_POSE_FILE = r"E:\center-refrac\flange_pose.json"
 
-    LOG_LEVEL = "INFO"
+    LOG_LEVEL = "DEBUG"
     LOG_FILE = "application.log"

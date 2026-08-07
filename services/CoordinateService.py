@@ -25,7 +25,6 @@ from utils.math_utils import (
 
 logger = Logger()
 
-
 class CoordinateService:
     """
     视觉坐标转换服务类
@@ -49,7 +48,7 @@ class CoordinateService:
         并将其转换到法兰坐标系，计算法兰需要移动的相对变换
 
         参数：
-            vision_data: 单个点位的视觉检测数据列表，每组数据为 [x, y, z, qw, qx, qy, qz]
+            vision_data: 单个采集工位的视觉检测数据列表，每组数据为 [x, y, z, qw, qx, qy, qz]
                         单位：位置(m)，四元数(无量纲)
                         要求4组有效数据
             flange_pose_dict: 当前法兰位姿（dict格式 {"x","y","z","rx","ry","rz"}，单位 mm/deg）
@@ -108,7 +107,7 @@ class CoordinateService:
     def phase_two_fitting(self, vision_data_list, flange_pose_list):
         """
         阶段二：多点中心拟合算法
-        通过4个点位的视觉检测数据，拟合综合装配基准中心
+        通过4/2个点位的视觉检测数据，拟合综合装配基准中心
 
         参数：
             vision_data_list: 视觉检测数据列表的列表，每个点位一组检测数据
@@ -124,8 +123,6 @@ class CoordinateService:
             # 存储每个点位转换到机器人基坐标系的位姿
             base_poses = []
 
-            logger.debug(f"拟合前传入原始数据: {vision_data_list}")
-
             # 1. 遍历每个点位，将相机坐标系位姿转换到机器人基坐标系
             #    内部按 len(vision_data) 自动兼容 4孔/2孔中心计算
             for idx, (vision_data, flange_pose_dict) in enumerate(zip(vision_data_list, flange_pose_list)):
@@ -136,9 +133,10 @@ class CoordinateService:
 
                 base_pose = self.camera_to_base(vision_data, flange_pose_dict)
                 base_poses.append(base_pose)
-                logger.info(f"点位{idx+1}基坐标系位姿计算完成:{base_pose}\n本点位传入的原始数据：{vision_data}")
-
+                logger.info(f"点位{idx+1}基坐标系位姿计算完成:{base_pose}")
+            logger.debug(f"拟合的各工位综合中心位姿列表(base)：\n{base_poses}")
             # 2. 检查有效基坐标系位姿数量，至少需要2个
+
             if len(base_poses) < 2:
                 return None, False, f"有效基坐标系位姿不足，需至少2个，实际{len(base_poses)}个"
 
@@ -146,7 +144,7 @@ class CoordinateService:
             #    拟合后的数据即为机器人基坐标系位姿，无需进行相对移动位姿计算
             fit_result = least_squares_fit_pro(base_poses)
             fitted_center = fit_result['fitted_center']
-
+   
             logger.info(f"【阶段二中心拟合完成 - 拟合中心(机器人基坐标系)】: \n{np.array(fitted_center).tolist()}")
 
             return {
@@ -201,14 +199,17 @@ class CoordinateService:
         """
         # 1. 计算中心位姿（相机坐标系）—— 内部按 len() 兼容 4孔/2孔
         center_pose = calculate_point_center_pose(vision_data)
+        logger.debug(f"camera_to_base中第一步拟合中心位姿: \n{center_pose}")
 
         # 2. 相机坐标系 → 法兰坐标系
         flange_pose = transform_pose(center_pose, self.T_flange_cam)
+        logger.debug(f"camera_to_base中第二步转换为法兰位姿: \n{flange_pose}")
 
         # 3. 法兰坐标系 → 机器人基坐标系
         #    flange_pose 已是法兰系下的位姿，直接左乘 T_base_flange 即可
         T_base_flange, _, _ = HIKPose_to_homogenous_matrix(flange_pose_dict)
         base_pose = transform_pose(flange_pose, T_base_flange)
+        logger.debug(f"camera_to_base中第三步转换为机器人基坐标系位姿: \n{base_pose}")
 
         return base_pose
 

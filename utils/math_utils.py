@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 from utils.logger import Logger
-
 
 logger = Logger()
 
@@ -448,10 +451,10 @@ def calculate_relative_transform(flange_pose, target_pose=None):
     return delta_xyz_mm.tolist(), [float(rx_deg), float(ry_deg), float(rz_deg)]  
     
 
-def HIKPose_to_homogenous_matrix(flange_pose,euler_style="zyx"):
+def HIKPose_to_homogenous_matrix(flange_pose,euler_style="XYZ"):
     """
     将海康机器人返回的法兰位姿 JSON/Dict 转换为 4x4 齐次变换矩阵
-    
+    海康机器人欧拉角：采用外旋XYZ格式(:X->Y->Z(XYZ_STATIC))
     参数:
         flange_pose (dict): 包含 x, y, z, rx, ry, rz 的字典
         
@@ -470,15 +473,63 @@ def HIKPose_to_homogenous_matrix(flange_pose,euler_style="zyx"):
     ry = flange_pose["ry"]
     rz = flange_pose["rz"]
     
-    # 3. 构建旋转矩阵 (采用海康标准的 ZYX 欧拉角顺序: Extrinsic Z-Y-X / Intrinsic z-y'-x'')
-    # 注意: scipy 中 'zyx' 表示依次绕 fixed Z, Y, X 轴或 intrinsic Z, Y', X'' 轴旋转 [rz, ry, rx]
-    rot = R.from_euler(euler_style, [rz, ry, rx], degrees=True)
-    R_matrix = rot.as_matrix()
+    # 3. 构建旋转矩阵 (采用海康标准的 XYZ 欧拉角顺序: Extrinsic X-Y-Z )
+    # 注意: scipy 中 'XYZ' 表示依次绕 fixed X, Y, Z 轴
+    rot = R.from_euler(euler_style, [rx, ry, rz], degrees=True)
+    R_matrix = rot.as_matrix() 
     
     # 4. 构建 4x4 齐次变换矩阵
     T = np.eye(4)
     T[:3, :3] = R_matrix
     T[:3, 3] = t
-    
+    logger.debug(f"转换后的变换矩阵 T: \n{T}")
+
     return T,R_matrix,t
 
+
+def offset_in_local_z_quat(pose_quat, z_offset_m):
+    """
+    在点自身的 Z 轴方向上进行平移偏移 (四元数输入)
+    
+    参数:
+        pose_quat: list/array, [x, y, z, qw, qx, qy, qz], 平移单位为米
+        z_offset_m: float, 沿自身 Z 轴平移的距离 (单位: 米, 正数表示沿着 Z 轴正向移动，负数表示反向)
+        
+    返回:
+        new_pose_quat: list, 移动后在基坐标系下的位姿 [x, y, z, qw, qx, qy, qz]
+    """
+    x, y, z, qw, qx, qy, qz = pose_quat
+    
+    # 1. 构建初始点的齐次变换矩阵 T_P_B
+    rot = R.from_quat([qx, qy, qz, qw])  # scipy 四元数顺序为 [qx, qy, qz, qw]
+    R_matrix = rot.as_matrix()
+    
+    T_P_B = np.eye(4)
+    T_P_B[:3, :3] = R_matrix
+    T_P_B[:3, 3] = [x, y, z]
+    
+    # 2. 构建局部 Z 轴偏移矩阵 T_offset (T_P_P')
+    T_offset = np.eye(4)
+    T_offset[2, 3] = z_offset_m  # Z 轴平移量
+    
+    # 3. 右乘计算新位姿齐次矩阵 T_P'_B = T_P_B * T_offset
+    T_new = T_P_B @ T_offset
+    
+    # 4. 从新齐次矩阵提取位置和四元数
+    new_xyz = T_new[:3, 3].tolist()
+    new_rot = R.from_matrix(T_new[:3, :3])
+    new_qx, new_qy, new_qz, new_qw = new_rot.as_quat().tolist()
+    
+    new_pose_quat = new_xyz + [new_qw, new_qx, new_qy, new_qz]
+    return new_pose_quat
+
+
+
+#测试 def offset_in_local_z_quat(pose_quat, z_offset_m):
+if __name__ == "__main__":
+     #实例化 测试位姿
+     pose_quat = [0.029062276595943695, 0.20420174089333706, 0.45651954829465974, -0.614375047288092, 0.016437538184813635, 0.0033149265077548544, -0.7888359270915757]
+
+     delta_xyz_mm, delta_rpy_deg = calculate_relative_transform(pose_quat, target_pose=[0,0,0.3,1,0,0,0])
+
+     print(f"【法兰需要调整的相对姿态偏差】: \n{delta_xyz_mm} {delta_rpy_deg}")
