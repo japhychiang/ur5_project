@@ -135,11 +135,16 @@ class TaskManager:
         if not success:
             return {'success': False, 'message': msg}
 
-        # 步骤3.1：读取当前法兰位姿（与图像采集一一对应）
-        try:
-            flange_pose_dict = self.coordinate._load_flange_pose()
-        except Exception as e:
-            return {'success': False, 'message': f'读取法兰位姿失败: {e}'}
+        # 步骤3.1：读取当前法兰位姿（与图像采集一一对应）,手动调整，选择自动获取UR5当前TCP位姿或者从文件加载位姿
+        # try:
+        #     flange_pose_dict = self.coordinate._load_flange_pose()
+        # except Exception as e:
+        #     return {'success': False, 'message': f'读取法兰位姿失败: {e}'}
+        # 获取UR5当前TCP位姿
+        flange_pose_dict = self.robot.get_tcp_pose()
+        logger.info(f"  当前机器人TCP位姿: {flange_pose_dict}")
+        if flange_pose_dict is None:
+            return {'success': False, 'message': '获取机器人状态失败'}
 
         # 步骤4：调用CoordinateService计算相对偏移
         print("\n[步骤4] 调用坐标转换服务计算相对偏移")
@@ -154,23 +159,34 @@ class TaskManager:
         base_pose = result['base_pose']
 
         print(f"  中心位置(相机系): {center_pose[:3]}")
-        print(f"  法兰坐标系位姿: {flange_pose}")
+        print(f"  法兰坐标系下位姿: {flange_pose}")
         print(f"  相对姿态偏移(度): {delta_rpy_deg}")
         print(f"  机器人基坐标系位姿: {base_pose}")
-        
+        logger.info(f"  法兰坐标系下位姿: {flange_pose}")
+        logger.info(f"  机器人基坐标系位姿: {base_pose}")
+
+
+        #步骤5：采用基于基座标系的位姿调整法兰姿态，
+        # 首先基于flange_pose_dict划分出位置信息并组合计算的base_pose中姿态信息，重新组成需要移动的新姿态new_pose
+        print("\n[步骤5] 基于机器人基座标系移动调整法兰姿态")
+        new_flange_pose =  flange_pose_dict[0:3] +base_pose[3:]
+        print(f"  新法兰位姿: {new_flange_pose}")
+        if not self.robot.move_to(new_flange_pose):
+            return {'success': False, 'message': '移动至新法兰位姿失败'}
+
         # 步骤5：相对位置移动调整法兰姿态（基于齐次矩阵级联）
-        print("\n[步骤5] 相对位置移动调整法兰姿态")
-        delta_pose = [
-            0,          # dx (mm)
-            0,          # dy (mm)
-            0,          # dz (mm)
-            delta_rpy_deg[0],  # drx (deg)
-            delta_rpy_deg[1],  # dry (deg)
-            delta_rpy_deg[2]   # drz (deg)
-        ]
+        # print("\n[步骤5] 相对位置移动调整法兰姿态")
+        # delta_pose = [
+        #     0,          # dx (mm)
+        #     0,          # dy (mm)
+        #     0,          # dz (mm)
+        #     delta_rpy_deg[0],  # drx (deg)
+        #     delta_rpy_deg[1],  # dry (deg)
+        #     delta_rpy_deg[2]   # drz (deg)
+        # ]
         
-        if not self.robot.move_relative(delta_pose):
-            return {'success': False, 'message': '姿态调整失败'}
+        # if not self.robot.move_relative(delta_pose):
+        #     return {'success': False, 'message': '姿态调整失败'}
         
         # 步骤6：等待运动结束
         print("\n[步骤6] 等待运动结束")
@@ -185,7 +201,8 @@ class TaskManager:
             'center_pose_camera': center_pose,
             'flange_pose': flange_pose,
             'delta_rpy_deg': delta_rpy_deg,
-            'base_pose': base_pose
+            'base_pose': base_pose,
+            'new_flange_pose': new_flange_pose
         }
         
         return self.phase_one_result
@@ -213,12 +230,13 @@ class TaskManager:
 
         # 预定义的4个采集点位置（法兰坐标系，mm）
         current_pose = self.robot.get_tcp_pose()
+        if current_pose is None:
+            return {'success': False, 'message': '获取当前TCP位姿失败，未连接或通信异常'}
 
         capture_points = [
             current_pose[:],
-            current_pose[:],
-            current_pose[:],
             current_pose[:]
+      #      [-300.41, -464.46,281.82]+current_pose[3:],
         ]
 
         vision_data_list = []
@@ -227,8 +245,8 @@ class TaskManager:
         # 步骤1：4组孔位采集（绝对位置移动）
         for i, point in enumerate(capture_points):
             print(f"\n[步骤1-{i+1}] 绝对位置移动至采集点 {i+1}")
-            current_euler = self.robot.get_tcp_pose()[3:]
-            target_pose = point + current_euler
+            # 直接使用预定义采集点位姿（已包含位置+姿态，无需再次读取TCP）
+            target_pose = point[:]
             print(f"  目标位姿(mm/deg): {target_pose}")
 
             if not self.robot.move_to(target_pose):
@@ -243,11 +261,12 @@ class TaskManager:
 
             if success:
                 # 读取当前法兰位姿（与图像采集一一对应）
-                try:
-                    flange_pose_dict = self.coordinate._load_flange_pose()
-                except Exception as e:
-                    print(f"  ✗ 读取法兰位姿失败: {e}，跳过该采集点")
-                    continue
+                # try:
+                #     flange_pose_dict = self.coordinate._load_flange_pose()
+                # except Exception as e:
+                #     print(f"  ✗ 读取法兰位姿失败: {e}，跳过该采集点")
+                #     continue
+                flange_pose_dict = self.robot.get_tcp_pose()
                 vision_data_list.append(vision_data)
                 flange_pose_list.append(flange_pose_dict)
                 print(f"  ✓ 采集成功")
@@ -278,9 +297,11 @@ class TaskManager:
         logger.debug(f"[转换中间] T_target 齐次矩阵:\n{T_target}")
 
         target_pose = homogeneous_to_pose(T_target)
+
         logger.debug(f"[转换后] target_pose(mm+deg旋转向量): {target_pose}")
         logger.debug(f"  位置(x,y,z): [{target_pose[0]:.3f}, {target_pose[1]:.3f}, {target_pose[2]:.3f}] mm")
         logger.debug(f"  姿态(rx,ry,rz): [{target_pose[3]:.3f}, {target_pose[4]:.3f}, {target_pose[5]:.3f}] deg")
+        
 
         if not self.robot.move_to(target_pose):
             return {'success': False, 'message': '绝对定位失败'}

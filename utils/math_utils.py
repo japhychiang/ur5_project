@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 import sys
 import os
+import math
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -486,6 +487,65 @@ def HIKPose_to_homogenous_matrix(flange_pose,euler_style="XYZ"):
 
     return T,R_matrix,t
 
+def UR5Pose_to_homogenous_matrix(flange_pose):
+    """
+    将TCP位姿转换为4x4齐次变换矩阵
+    参数：
+        pose: [x, y, z, rx, ry, rz]，单位：mm, deg   
+    返回：
+        np.ndarray: 4x4 齐次变换矩阵 T (T_flange_to_base),旋转矩阵R，平移t
+    """
+    x, y, z = flange_pose[0] / 1000.0, flange_pose[1] / 1000.0, flange_pose[2] / 1000.0
+    tt = np.array([x, y, z])
+
+    rx, ry, rz = math.radians(flange_pose[3]), math.radians(flange_pose[4]), math.radians(flange_pose[5])
+    
+    angle = math.sqrt(rx**2 + ry**2 + rz**2)
+    
+    if angle < 1e-10:
+        R = np.eye(3)
+    else:
+        axis = np.array([rx, ry, rz]) / angle
+        
+        c = math.cos(angle)
+        s = math.sin(angle)
+        t = 1 - c
+        
+        R = np.array([
+            [t * axis[0]**2 + c, t * axis[0] * axis[1] - s * axis[2], t * axis[0] * axis[2] + s * axis[1]],
+            [t * axis[0] * axis[1] + s * axis[2], t * axis[1]**2 + c, t * axis[1] * axis[2] - s * axis[0]],
+            [t * axis[0] * axis[2] - s * axis[1], t * axis[1] * axis[2] + s * axis[0], t * axis[2]**2 + c]
+        ])
+    
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = tt
+    
+    return T,R,tt
+
+
+def quat_qwxyz_to_ur_rotvec(quat_qwxyz):
+    """
+    将 [qw, qx, qy, qz] 格式的四元数转换为 UR 机械臂的旋转矢量 [rx, ry, rz]
+    """
+    
+    qw, qx, qy, qz = quat_qwxyz[3:]
+    
+    # 1. 调整顺序为 scipy 要求的 [qx, qy, qz, qw]
+    quat_scipy = [qx, qy, qz, qw]
+    
+    # 2. 构建 Rotation 对象
+    r = R.from_quat(quat_scipy)
+    
+    # 3. 转换为旋转矢量 (rotvec)，单位为弧度 rad
+    rotvec = r.as_rotvec()
+
+    # 4. 转换为度,并集合原7维数据的前3维位置
+    rotvec_deg = quat_qwxyz[:3] + np.degrees(rotvec).tolist()
+    
+    return rotvec_deg
+
+
 
 def offset_in_local_z_quat(pose_quat, z_offset_m):
     """
@@ -528,8 +588,16 @@ def offset_in_local_z_quat(pose_quat, z_offset_m):
 #测试 def offset_in_local_z_quat(pose_quat, z_offset_m):
 if __name__ == "__main__":
      #实例化 测试位姿
-     pose_quat = [0.029062276595943695, 0.20420174089333706, 0.45651954829465974, -0.614375047288092, 0.016437538184813635, 0.0033149265077548544, -0.7888359270915757]
+    # ----------------- 测试示例 -----------------
+    # # 假设四元数：绕 Z 轴旋转 90 度 (deg)
+    # # qw = cos(45°)=0.7071, qz = sin(45°)=0.7071
+    # pose_quat = [1.0,2.0,3.5,0.70710678, 0.0, 0.0, 0.70710678]  # [qw, qx, qy, qz]
 
-     delta_xyz_mm, delta_rpy_deg = calculate_relative_transform(pose_quat, target_pose=[0,0,0.3,1,0,0,0])
+    # rotvec = quat_qwxyz_to_ur_rotvec(pose_quat)
+    # print("UR 旋转矢量 [rx, ry, rz]:", rotvec)
+    # 输出预计为: [0.  0.  1.57079633] （即 [0, 0, π/2]）
 
-     print(f"【法兰需要调整的相对姿态偏差】: \n{delta_xyz_mm} {delta_rpy_deg}")
+    TCP_pose = [-695.8498066810005, -232.89957903802414, 273.67842165013974, 170.80555386782405, -52.8888590692124, 1.1977550709979015]
+    T_base_flange, R_matrix, tt = UR5Pose_to_homogenous_matrix(TCP_pose)
+    print(f"camera_to_base中TCP的齐次变换矩阵: \n{T_base_flange}")
+

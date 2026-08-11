@@ -37,6 +37,8 @@ def test_assembly_flow():
         print(f"  中心位置(相机系): {result['center_pose_camera'][:3]}")
         print(f"  法兰坐标系位姿: {result['flange_pose']}")
         print(f"  相对姿态偏移(度): {result['delta_rpy_deg']}")
+        print(f"  机器人基坐标系位姿: {result['base_pose']}")
+        print(f"  新法兰位姿: {result['new_flange_pose']}")
     
     print("\n[测试3] 阶段二：中心拟合")
     result = tm.phase_two_fitting()
@@ -162,6 +164,6 @@ def test_return_to_sample_point():
 
 
 if __name__ == "__main__":
-   # test_assembly_flow()
+     test_assembly_flow()
     # test_robot_movement()
-    test_return_to_sample_point()
+    # test_return_to_sample_point()

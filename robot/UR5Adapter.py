@@ -308,56 +308,62 @@ class UR5Adapter(RobotInterface):
     def get_tcp_pose(self):
         """
         获取当前TCP位姿
-        
+
         返回：
             list: 当前TCP位姿 [x, y, z, rx, ry, rz]，单位：mm 和 deg
+            None: 未连接或读取失败（调用方需显式处理，避免使用缓存导致计算错误）
         """
         if not self.connected or not self.rtde_r:
-            return self.current_tcp_pose[:]
-        
+            print(f"[UR5] ✗ 未连接，无法获取TCP位姿")
+            return None
+
         try:
             pose_m_rad = self.rtde_r.getActualTCPPose()
             print(f"  原始TCP位姿(m, rad): {pose_m_rad}")
-            if pose_m_rad is not None:
-                self.current_tcp_pose = mrad_to_mmdeg(pose_m_rad)
+            if pose_m_rad is None:
+                print(f"[UR5] ✗ RTDE返回空TCP位姿")
+                return None
+            self.current_tcp_pose = mrad_to_mmdeg(pose_m_rad)
             return self.current_tcp_pose[:]
         except Exception as e:
             print(f"[UR5] ✗ 获取TCP位姿失败: {e}")
-            return self.current_tcp_pose[:]
+            return None
 
     def get_joint_positions(self):
         """
         获取当前关节位置
-        
+
         返回：
             list: 当前关节角度 [j1, j2, j3, j4, j5, j6]，单位：deg
+            None: 未连接或读取失败（调用方需显式处理）
         """
         if not self.connected or not self.rtde_r:
-            return self.current_joints[:]
-        
+            print(f"[UR5] ✗ 未连接，无法获取关节位置")
+            return None
+
         try:
             joints_rad = self.rtde_r.getActualQ()
-            if joints_rad is not None:
-                self.current_joints = [math.degrees(j) for j in joints_rad]
+            if joints_rad is None:
+                print(f"[UR5] ✗ RTDE返回空关节位置")
+                return None
+            self.current_joints = [math.degrees(j) for j in joints_rad]
             return self.current_joints[:]
         except Exception as e:
             print(f"[UR5] ✗ 获取关节位置失败: {e}")
-            return self.current_joints[:]
+            return None
 
     def get_robot_state(self):
         """
         批量获取机器人状态（性能优化：减少RTDE通信次数）
-        
+
         返回：
             dict: 包含TCP位姿、关节位置、TCP速度等
+            None: 未连接或读取失败（调用方需显式处理）
         """
         if not self.connected or not self.rtde_r:
-            return {
-                'tcp_pose': self.current_tcp_pose[:],
-                'joints': self.current_joints[:],
-                'tcp_speed': [0, 0, 0]
-            }
-        
+            print(f"[UR5] ✗ 未连接，无法获取机器人状态")
+            return None
+
         try:
             return {
                 'tcp_pose': mrad_to_mmdeg(self.rtde_r.getActualTCPPose()),
@@ -366,11 +372,7 @@ class UR5Adapter(RobotInterface):
             }
         except Exception as e:
             print(f"[UR5] ✗ 获取状态失败: {e}")
-            return {
-                'tcp_pose': self.current_tcp_pose[:],
-                'joints': self.current_joints[:],
-                'tcp_speed': [0, 0, 0]
-            }
+            return None
 
     def wait_for_motion(self, timeout=30.0, check_interval=0.1):
         """
@@ -416,6 +418,9 @@ class UR5Adapter(RobotInterface):
             bool: 是否保存成功
         """
         current_pose = self.get_tcp_pose()
+        if current_pose is None:
+            print(f"[UR5] ✗ 保存采样点 '{name}' 失败：无法获取当前位姿")
+            return False
         self.sample_points[name] = current_pose[:]
         print(f"[UR5] ✓ 采样点 '{name}' 已保存: {current_pose}")
         return True
@@ -547,13 +552,3 @@ class UR5Adapter(RobotInterface):
         return True
 
 
-     #定义一个UR5的功能，获取当前TCP位姿，然后转为齐次变换矩阵，要注意TCP的位姿顺序
-    def UR5tcp_transform_homogeneous(self):
-        """
-        获取当前TCP位姿的齐次变换矩阵
-        
-        返回：
-            np.ndarray: 4x4齐次变换矩阵
-        """
-        current_pose = self.get_tcp_pose()
-        return pose_to_homogeneous(current_pose)

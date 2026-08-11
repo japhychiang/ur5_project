@@ -19,7 +19,10 @@ from utils.math_utils import (
     transform_pose,
     rotation_matrix_to_euler_deg,
     calculate_relative_transform,
-    HIKPose_to_homogenous_matrix
+    HIKPose_to_homogenous_matrix,
+    UR5Pose_to_homogenous_matrix,
+    quat_qwxyz_to_ur_rotvec,
+    offset_in_local_z_quat
 )
 
 
@@ -91,6 +94,7 @@ class CoordinateService:
 
             # 5. 将相机坐标系位姿转换到机器人基坐标系（相机→法兰→基座）
             base_pose = self.camera_to_base(vision_data, flange_pose_dict)
+            base_pose = quat_qwxyz_to_ur_rotvec(base_pose)  #转为UR5程序的旋转向量
             logger.info(f"【阶段一姿态对齐完成 - 机器人基坐标系位姿】: \n{base_pose}")
 
             return {
@@ -143,7 +147,7 @@ class CoordinateService:
             # 3. 使用最小二乘法拟合综合装配基准中心（机器人基坐标系下）
             #    拟合后的数据即为机器人基坐标系位姿，无需进行相对移动位姿计算
             fit_result = least_squares_fit_pro(base_poses)
-            fitted_center = fit_result['fitted_center']
+            fitted_center = offset_in_local_z_quat(fit_result['fitted_center'],-0.15)
    
             logger.info(f"【阶段二中心拟合完成 - 拟合中心(机器人基坐标系)】: \n{np.array(fitted_center).tolist()}")
 
@@ -206,9 +210,15 @@ class CoordinateService:
         logger.debug(f"camera_to_base中第二步转换为法兰位姿: \n{flange_pose}")
 
         # 3. 法兰坐标系 → 机器人基坐标系
-        #    flange_pose 已是法兰系下的位姿，直接左乘 T_base_flange 即可
-        T_base_flange, _, _ = HIKPose_to_homogenous_matrix(flange_pose_dict)
+        # flange_pose 已是法兰系下的位姿，直接左乘 T_base_flange 即可
+        # T_base_flange, _, _ = HIKPose_to_homogenous_matrix(flange_pose_dict)
+        # 采用UR5的T_base_flange矩阵
+        # 注意：UR5的T_base_flange矩阵与HIKPose_to_homogenous_matrix返回的矩阵不同，需要手动调整
+        T_base_flange, _, _ = UR5Pose_to_homogenous_matrix(flange_pose_dict)
+        logger.debug(f"camera_to_base中TCP的齐次变换矩阵: \n{T_base_flange}")
+
         base_pose = transform_pose(flange_pose, T_base_flange)
+        logger.info(f"transform_pose 输出 base_pose(米+四元数): {base_pose}")
         logger.debug(f"camera_to_base中第三步转换为机器人基坐标系位姿: \n{base_pose}")
 
         return base_pose

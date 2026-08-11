@@ -71,6 +71,9 @@ class VisionService:
             if robot_ctrl:
                 joints = robot_ctrl.get_joint_positions()
                 tcp_pose = robot_ctrl.get_tcp_pose()
+                if joints is None or tcp_pose is None:
+                    logger.error('获取机器人状态失败，无法构建视觉命令')
+                    return {'code': VisionStatus.OTHER_ERROR, 'message': '获取机器人状态失败'}
                 command = f"p,1,0,{joints[0]},{joints[1]},{joints[2]},{joints[3]},{joints[4]},{joints[5]}"
                 command += f",{tcp_pose[0]},{tcp_pose[1]},{tcp_pose[2]}"
                 command += f",{tcp_pose[3]},{tcp_pose[4]},{tcp_pose[5]}\r"
