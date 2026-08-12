@@ -387,19 +387,19 @@ def transform_pose(pose, T):
     return np.array(B_pose).tolist()
 
 
-def rotation_matrix_to_euler_deg(R_matrix):
-    """
-    将旋转矩阵转换为欧拉角（单位：度）
+# def rotation_matrix_to_euler_deg(R_matrix):
+#     """
+#     将旋转矩阵转换为欧拉角（单位：度）
     
-    参数：
-        R_matrix: 3x3旋转矩阵
+#     参数：
+#         R_matrix: 3x3旋转矩阵
     
-    返回：
-        list: 欧拉角 [rx, ry, rz]（度），旋转顺序：XYZ
-    """
-    rot = R.from_matrix(R_matrix)
-    euler_deg = np.degrees(rot.as_euler('xyz'))
-    return euler_deg.tolist()
+#     返回：
+#         list: 欧拉角 [rx, ry, rz]（度），旋转顺序：XYZ
+#     """
+#     rot = R.from_matrix(R_matrix)
+#     euler_deg = np.degrees(rot.as_euler('xyz'))
+#     return euler_deg.tolist()
 
 
 def calculate_relative_transform(flange_pose, target_pose=None):
@@ -527,6 +527,11 @@ def UR5Pose_to_homogenous_matrix(flange_pose):
 def quat_qwxyz_to_ur_rotvec(quat_qwxyz):
     """
     将 [qw, qx, qy, qz] 格式的四元数转换为 UR 机械臂的旋转矢量 [rx, ry, rz]
+    输入：
+        quat_qwxyz: list/array, [x, y, z, qw, qx, qy, qz]，单位：m
+
+    返回：
+        list: [x, y, z, rx, ry, rz]，单位：mm,deg
     """
     
     qw, qx, qy, qz = quat_qwxyz[3:]
@@ -540,10 +545,35 @@ def quat_qwxyz_to_ur_rotvec(quat_qwxyz):
     # 3. 转换为旋转矢量 (rotvec)，单位为弧度 rad
     rotvec = r.as_rotvec()
 
-    # 4. 转换为度,并集合原7维数据的前3维位置
-    rotvec_deg = quat_qwxyz[:3] + np.degrees(rotvec).tolist()
+    # 4. 转换为度,并集合原7维数据的前3维位置(单位：mm)
+    rotvec_deg = [quat_qwxyz[0] * 1000, quat_qwxyz[1] * 1000, quat_qwxyz[2] * 1000] + np.degrees(rotvec).tolist()
     
     return rotvec_deg
+
+def quat_qwxyz_to_hik_XYZ(quat_qwxy):
+    """
+    将 四元数[x, y, z, qw, qx, qy, qz] 格式的四元数转换为海康机器人的位姿格式
+    海康机器人欧拉角：采用外旋XYZ格式(:X->Y->Z(XYZ_STATIC))
+    输入：
+        quat_qwxyz: list/array, [x, y, z, qw, qx, qy, qz]，单位：m
+        
+    返回：
+        list: [x, y, z, roll, pitch, yaw]，单位：m
+        
+    返回:
+        list: [x, y, z, roll, pitch, yaw]，单位mm，deg
+    """
+    x, y, z, qw, qx, qy, qz = quat_qwxy
+    # 1. 调整顺序为 scipy 要求的 [qx, qy, qz, qw]
+    quat_scipy = [qx, qy, qz, qw]
+    rot = R.from_quat(quat_scipy)
+    roll, pitch, yaw = rot.as_euler('XYZ', degrees=True)
+    # 转换为毫米
+    x_mm = x * 1000
+    y_mm = y * 1000
+    z_mm = z * 1000
+
+    return [x_mm, y_mm, z_mm, roll, pitch, yaw]
 
 
 
@@ -584,20 +614,4 @@ def offset_in_local_z_quat(pose_quat, z_offset_m):
     return new_pose_quat
 
 
-
-#测试 def offset_in_local_z_quat(pose_quat, z_offset_m):
-if __name__ == "__main__":
-     #实例化 测试位姿
-    # ----------------- 测试示例 -----------------
-    # # 假设四元数：绕 Z 轴旋转 90 度 (deg)
-    # # qw = cos(45°)=0.7071, qz = sin(45°)=0.7071
-    # pose_quat = [1.0,2.0,3.5,0.70710678, 0.0, 0.0, 0.70710678]  # [qw, qx, qy, qz]
-
-    # rotvec = quat_qwxyz_to_ur_rotvec(pose_quat)
-    # print("UR 旋转矢量 [rx, ry, rz]:", rotvec)
-    # 输出预计为: [0.  0.  1.57079633] （即 [0, 0, π/2]）
-
-    TCP_pose = [-695.8498066810005, -232.89957903802414, 273.67842165013974, 170.80555386782405, -52.8888590692124, 1.1977550709979015]
-    T_base_flange, R_matrix, tt = UR5Pose_to_homogenous_matrix(TCP_pose)
-    print(f"camera_to_base中TCP的齐次变换矩阵: \n{T_base_flange}")
 

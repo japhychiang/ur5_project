@@ -34,20 +34,16 @@ def test_assembly_flow():
     result = tm.phase_one_alignment()
     print(f"  阶段一结果: {'✓ 成功' if result['success'] else '✗ 失败'}")
     if result['success']:
-        print(f"  中心位置(相机系): {result['center_pose_camera'][:3]}")
-        print(f"  法兰坐标系位姿: {result['flange_pose']}")
-        print(f"  相对姿态偏移(度): {result['delta_rpy_deg']}")
         print(f"  机器人基坐标系位姿: {result['base_pose']}")
-        print(f"  新法兰位姿: {result['new_flange_pose']}")
+
     
     print("\n[测试3] 阶段二：中心拟合")
     result = tm.phase_two_fitting()
     print(f"  阶段二结果: {'✓ 成功' if result['success'] else '✗ 失败'}")
     if result['success']:
-        print(f"  拟合中心位置: {result['fitted_center'][:3]}")
+        print(f"  拟合中心位置（已经偏移）: {result['fitted_center'][:3]}")
         print(f"  拟合误差: {result['fit_error']:.6f} mm")
-        print(f"  相对位置偏移(mm): {result['delta_xyz_mm']}")
-        print(f"  相对姿态偏移(度): {result['delta_rpy_deg']}")
+
     
     print("\n[测试4] 完成装配任务")
     result = tm.complete_assembly()
@@ -164,6 +160,6 @@ def test_return_to_sample_point():
 
 
 if __name__ == "__main__":
-     test_assembly_flow()
+      test_assembly_flow()
     # test_robot_movement()
-    # test_return_to_sample_point()
+    #  test_return_to_sample_point()

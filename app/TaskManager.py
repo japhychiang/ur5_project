@@ -38,8 +38,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from services.CoordinateService import CoordinateService
 from services.VisionService import VisionService, VisionStatus
 from robot.UR5Adapter import UR5Adapter
-from utils.math_utils import get_transform_matrix
-from robot.transform_utils import homogeneous_to_pose
 from utils.logger import Logger
 
 logger = Logger()
@@ -118,6 +116,7 @@ class TaskManager:
         # 步骤1：绝对位置移动至4孔采集点（mm/deg）
         print("\n[步骤1] 绝对位置移动至4孔采集点")
         capture_pose = [-695.85, -232.89, 273.72, 170.80, -52.89, 1.2]
+       # capture_pose = [-257.99, -472.69, 281.82, 170.80, -52.89, 1.2]
         print(f"  目标位姿(mm/deg): {capture_pose}")
         
         if not self.robot.move_to(capture_pose):
@@ -153,41 +152,14 @@ class TaskManager:
         if not success:
             return {'success': False, 'message': msg}
 
-        center_pose = result['center_pose']
-        flange_pose = result['flange_pose']
-        delta_rpy_deg = result['delta_pose']
         base_pose = result['base_pose']
-
-        print(f"  中心位置(相机系): {center_pose[:3]}")
-        print(f"  法兰坐标系下位姿: {flange_pose}")
-        print(f"  相对姿态偏移(度): {delta_rpy_deg}")
-        print(f"  机器人基坐标系位姿: {base_pose}")
-        logger.info(f"  法兰坐标系下位姿: {flange_pose}")
-        logger.info(f"  机器人基坐标系位姿: {base_pose}")
-
+        logger.info(f"  机器人需要移动到基坐标系下位姿: {base_pose}")
 
         #步骤5：采用基于基座标系的位姿调整法兰姿态，
-        # 首先基于flange_pose_dict划分出位置信息并组合计算的base_pose中姿态信息，重新组成需要移动的新姿态new_pose
-        print("\n[步骤5] 基于机器人基座标系移动调整法兰姿态")
-        new_flange_pose =  flange_pose_dict[0:3] +base_pose[3:]
-        print(f"  新法兰位姿: {new_flange_pose}")
-        if not self.robot.move_to(new_flange_pose):
-            return {'success': False, 'message': '移动至新法兰位姿失败'}
-
-        # 步骤5：相对位置移动调整法兰姿态（基于齐次矩阵级联）
-        # print("\n[步骤5] 相对位置移动调整法兰姿态")
-        # delta_pose = [
-        #     0,          # dx (mm)
-        #     0,          # dy (mm)
-        #     0,          # dz (mm)
-        #     delta_rpy_deg[0],  # drx (deg)
-        #     delta_rpy_deg[1],  # dry (deg)
-        #     delta_rpy_deg[2]   # drz (deg)
-        # ]
-        
-        # if not self.robot.move_relative(delta_pose):
-        #     return {'success': False, 'message': '姿态调整失败'}
-        
+        print("\n[步骤5] 移动到指定位姿")
+        if not self.robot.move_to(base_pose):
+            return {'success': False, 'message': '移动至指定位姿失败'}
+   
         # 步骤6：等待运动结束
         print("\n[步骤6] 等待运动结束")
         if not self.robot.wait_for_motion():
@@ -198,11 +170,7 @@ class TaskManager:
         self.phase_one_result = {
             'success': True,
             'message': '姿态对齐成功',
-            'center_pose_camera': center_pose,
-            'flange_pose': flange_pose,
-            'delta_rpy_deg': delta_rpy_deg,
             'base_pose': base_pose,
-            'new_flange_pose': new_flange_pose
         }
         
         return self.phase_one_result
@@ -236,7 +204,7 @@ class TaskManager:
         capture_points = [
             current_pose[:],
             current_pose[:]
-      #      [-300.41, -464.46,281.82]+current_pose[3:],
+         #  [-257.99, -472.69, 281.82]+current_pose[3:]
         ]
 
         vision_data_list = []
@@ -283,25 +251,14 @@ class TaskManager:
         fitted_center = result['fitted_center']
         fit_error = result['fit_error']
 
-        print(f"  拟合中心位置(机器人基坐标系): {fitted_center[:3]}")
+        print(f"  拟合中心位置(机器人基坐标系): {fitted_center[:]}")
         print(f"  拟合误差: {fit_error:.6f} mm")
 
         # 步骤3：绝对定位移动到拟合中心（机器人基坐标系）
-        print("\n[步骤3] 绝对定位移动到拟合中心")
-        # fitted_center [x,y,z,qw,qx,qy,qz]（m+四元数）→ [x,y,z,rx,ry,rz]（mm+deg旋转向量）
-        logger.debug(f"[转换前] fitted_center(米+四元数): {fitted_center}")
-        logger.debug(f"  位置(x,y,z): [{fitted_center[0]:.6f}, {fitted_center[1]:.6f}, {fitted_center[2]:.6f}] m")
-        logger.debug(f"  姿态(qw,qx,qy,qz): [{fitted_center[3]:.6f}, {fitted_center[4]:.6f}, {fitted_center[5]:.6f}, {fitted_center[6]:.6f}]")
+        print("\n[步骤3] 移动合中心位置(机器人基坐标系)")
 
-        T_target, _, _ = get_transform_matrix(fitted_center)
-        logger.debug(f"[转换中间] T_target 齐次矩阵:\n{T_target}")
-
-        target_pose = homogeneous_to_pose(T_target)
-
-        logger.debug(f"[转换后] target_pose(mm+deg旋转向量): {target_pose}")
-        logger.debug(f"  位置(x,y,z): [{target_pose[0]:.3f}, {target_pose[1]:.3f}, {target_pose[2]:.3f}] mm")
-        logger.debug(f"  姿态(rx,ry,rz): [{target_pose[3]:.3f}, {target_pose[4]:.3f}, {target_pose[5]:.3f}] deg")
-        
+        target_pose = fitted_center[:]
+        print(f"  目标位姿(mm+deg): {target_pose}")
 
         if not self.robot.move_to(target_pose):
             return {'success': False, 'message': '绝对定位失败'}

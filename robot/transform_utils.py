@@ -51,7 +51,7 @@ def pose_to_homogeneous(pose):
 
 def homogeneous_to_pose(T):
     """
-    将4x4齐次变换矩阵转换为TCP位姿
+    将4x4齐次变换矩阵转换为UR格式的TCP位姿，
     
     参数：
         T: 4x4齐次变换矩阵

@@ -47,9 +47,12 @@ class Config:
     
     VISION_RESULT_FOLDER = r"E:\center-refrac\1"
 
-    # 机器人法兰位姿 JSON 文件路径（固定路径，由机械臂控制系统写入，供 CoordinateService 读取）
-    # 文件内容为 dict 格式：{"x","y","z","rx","ry","rz"}，单位：mm 和 deg
-    FLANGE_POSE_FILE = r"E:\center-refrac\flange_pose.json"
+
+
+    # 阶段二拟合中心沿自身Z轴方向的偏移量（单位：米）
+    # 用于补偿未设置工具坐标系时法兰与工件的距离，避免撞击
+    # 负数表示沿自身Z轴负方向偏移（远离工件）
+    PHASE_TWO_Z_OFFSET_M = -0.14
 
     LOG_LEVEL = "DEBUG"
     LOG_FILE = "application.log"
