@@ -74,16 +74,16 @@ class CoordinateService:
 
             # 3. 转换为机械臂适配的表示法（四元数转为欧拉角）
             # 3.1 第一种转为UR5程序的旋转向量（四元数转为旋转向量）
-            base_pose_ur5 = quat_qwxyz_to_ur_rotvec(base_pose_quat)  
-            logger.info(f"【阶段一姿态对齐完成 - 机器人基坐标系位姿(UR5)】: \n{base_pose_ur5}")
+            # base_pose_ur5 = quat_qwxyz_to_ur_rotvec(base_pose_quat)  
+            # logger.info(f"【阶段一姿态对齐完成 - 机器人基坐标系位姿(UR5)】: \n{base_pose_ur5}")
             # 3.2 第二种转为HIK机械臂的欧拉角（四元数转为固定角XYZ）
-            # base_pose_hik = quat_qwxyz_to_hik_XYZ(base_pose_quat)
-            # logger.info(f"【阶段一姿态对齐完成 - 机器人基坐标系位姿(HIK)】: \n{base_pose_hik}")
+            base_pose_hik = quat_qwxyz_to_hik_XYZ(base_pose_quat)
+            logger.info(f"【阶段一姿态对齐完成 - 机器人基坐标系位姿(HIK)】: \n{base_pose_hik}")
 
-            #3. 采用基于基座标系的位姿调整法兰需要达到的位姿
+            #4. 采用基于基座标系的位姿调整法兰需要达到的位姿
              # 首先基于flange_pose_dict划分出位置信息并组合计算的base_pose中姿态信息，重新组成需要移动的新姿态new_pose
             print("\n[步骤5] 基于机器人基座标系移动调整法兰姿态")
-            new_flange_pose =  flange_pose_dict[0:3] +base_pose_ur5[3:]
+            new_flange_pose =  flange_pose_dict[0:3] +base_pose_hik[3:]
 
             return {
                 'base_pose': new_flange_pose                 # 机器人基坐标系下的法兰需要移动到的位姿
@@ -104,7 +104,9 @@ class CoordinateService:
                               与 vision_data_list 一一对应，用于将各点位转换到机器人基坐标系
 
         返回：
-            dict: 包含拟合中心（机器人基坐标系）、拟合误差
+            dict: 包含拟合中心（机器人基坐标系）、拟合误差（mm）
+            fitted_center: 拟合后的综合装配基准中心（机器人基坐标系）(x,y,z,rx,ry,rz),单位：mm,deg
+            fit_error: 拟合误差（mm）
             bool: 是否成功
             str: 消息
         """
@@ -135,15 +137,15 @@ class CoordinateService:
             fitted_center_quat = offset_in_local_z_quat(fit_result['fitted_center'], Config.PHASE_TWO_Z_OFFSET_M)
             # 4.转换为机械臂适配的表示法（四元数转为固定角XYZ）
             # 4.1 第一种转为UR5程序的旋转向量（四元数转为旋转向量）
-            fitted_center_ur5 = quat_qwxyz_to_ur_rotvec(fitted_center_quat)  
-            logger.info(f"【阶段二中心拟合完成 - 拟合中心(机器人基坐标系UR5)】: \n{np.array(fitted_center_ur5).tolist()}")
+            # fitted_center_ur5 = quat_qwxyz_to_ur_rotvec(fitted_center_quat)  
+            # logger.info(f"【阶段二中心拟合完成 - 拟合中心(机器人基坐标系UR5)】: \n{np.array(fitted_center_ur5).tolist()}")
             # 4.2 第二种转为HIK机械臂的欧拉角（四元数转为固定角XYZ）
-           # fitted_center_hik = quat_qwxyz_to_hik_XYZ(fitted_center_quat)
-            # logger.info(f"【阶段二中心拟合完成 - 拟合中心(机器人基坐标系HIK)】: \n{np.array(fitted_center_hik).tolist()}")
+            fitted_center_hik = quat_qwxyz_to_hik_XYZ(fitted_center_quat)
+            logger.info(f"【阶段二中心拟合完成 - 拟合中心(机器人基坐标系HIK)】: \n{np.array(fitted_center_hik).tolist()}")
 
             return {
-                'fitted_center': fitted_center_ur5,                 # 拟合后的综合装配基准中心（机器人基坐标系）
-                'fit_error': fit_result['fit_error'] * 1000     # 拟合误差（mm）
+                'fitted_center': fitted_center_hik,                 # 拟合后的综合装配基准中心（机器人基坐标系）
+                'fit_error': fit_result['fit_error'] * 1000      # 拟合误差（mm）
             }, True, "中心拟合成功"
 
         except Exception as e:
@@ -182,10 +184,10 @@ class CoordinateService:
 
         # 3. 法兰坐标系 → 机器人基坐标系
         # flange_pose 已是法兰系下的位姿，直接左乘 T_base_flange 即可
-        # T_base_flange, _, _ = HIKPose_to_homogenous_matrix(flange_pose_dict)
+        T_base_flange, _, _ = HIKPose_to_homogenous_matrix(flange_pose_dict)
         # 采用UR5的T_base_flange矩阵
         # 注意：UR5的T_base_flange矩阵与HIKPose_to_homogenous_matrix返回的矩阵不同，需要手动调整
-        T_base_flange, _, _ = UR5Pose_to_homogenous_matrix(flange_pose_dict)
+        # T_base_flange, _, _ = UR5Pose_to_homogenous_matrix(flange_pose_dict)
         logger.debug(f"camera_to_base中TCP的齐次变换矩阵: \n{T_base_flange}")
 
         base_pose = transform_pose(flange_pose, T_base_flange)

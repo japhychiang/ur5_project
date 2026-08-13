@@ -44,7 +44,6 @@ def test_assembly_flow():
         print(f"  拟合中心位置（已经偏移）: {result['fitted_center'][:3]}")
         print(f"  拟合误差: {result['fit_error']:.6f} mm")
 
-    
     print("\n[测试4] 完成装配任务")
     result = tm.complete_assembly()
     print(f"  完成结果: {'✓ 成功' if result['success'] else '✗ 失败'}")
@@ -52,7 +51,6 @@ def test_assembly_flow():
     print("\n" + "=" * 70)
     print("测试完成")
     print("=" * 70)
-
 
 def test_robot_movement():
     """测试机器人移动功能（绝对移动和相对移动，mm/deg）"""
