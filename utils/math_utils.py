@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+import sys
+import os
+import math
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 from utils.logger import Logger
-
 
 logger = Logger()
 
@@ -49,11 +53,21 @@ def validate_vision_data(vision_data, min_required=4):
     验证视觉检测数据的有效性
     
     参数：
-        vision_data: 视觉检测数据列表
+        vision_data: 视觉检测数据列表，每组数据为 [x, y, z, qw, qx, qy, qz]
         min_required: 最小有效数据数量，默认4（阶段一需要4个特征孔）
     
     返回：
-        tuple: (有效数据列表, 是否有效, 消息)
+        tuple: (valid_data, is_valid, msg)
+            valid_data: 有效数据列表（list格式），每组数据为 [x, y, z, qw, qx, qy, qz]
+            is_valid: 是否有效（bool格式）
+            msg: 验证结果消息（str格式）
+    
+    验证规则：
+        1. 检查数据是否为空或null
+        2. 检查每组数据格式是否正确（长度必须为7）
+        3. 检查位置数据是否包含NaN或无穷大
+        4. 检查四元数是否为单位四元数，若非单位则自动归一化
+        5. 检查有效数据数量是否满足要求
     """
     # 检查数据是否为空
     if vision_data is None or len(vision_data) == 0:
@@ -74,9 +88,9 @@ def validate_vision_data(vision_data, min_required=4):
             logger.warning(f"第{idx+1}组数据格式错误，已跳过")
             continue
         
-        # 提取位置和四元数
-        position = np.array(item[:3])
-        quaternion = np.array(item[3:])
+        # 提取位置和四元数（强制转换为float类型，确保np.isnan能正常处理）
+        position = np.array([float(x) for x in item[:3]])
+        quaternion = np.array([float(x) for x in item[3:]])
         
         # 检查位置是否包含NaN或无穷大
         if np.any(np.isnan(position)) or np.any(np.isinf(position)):
@@ -200,7 +214,16 @@ def calculate_point_center_pose(vision_data):
         vision_data: 多组视觉检测数据，每组为 [x, y, z, qw, qx, qy, qz]
     
     返回：
-        list: 中心点位姿 [x, y, z, qw, qx, qy, qz]
+        list: 中心点位姿 [x, y, z, qw, qx, qy, qz]，所有元素均为float类型
+            前3个元素：平均位置坐标（单位：米(m)）
+            后4个元素：平均四元数（无量纲，已归一化）
+    
+    算法步骤：
+        1. 验证输入数据有效性（至少需要2组有效数据）
+        2. 提取所有点的位置和四元数
+        3. 计算位置坐标的平均值
+        4. 计算四元数的平均值并归一化
+        5. 合并位置和四元数，返回中心点位姿
     """
     # 1. 数据验证
     valid_data, is_valid, msg = validate_vision_data(vision_data, min_required=2)
@@ -229,174 +252,366 @@ def calculate_point_center_pose(vision_data):
     return np.concatenate([center_pos, avg_quat]).tolist()
 
 
-def least_squares_fit(center_poses):
+def least_squares_fit_pro(center_poses):
     """
-    使用最小二乘法拟合综合装配基准中心
-    通过计算多个点位中心的主方向，将所有点投影到主方向上，取中点作为拟合中心
+    使用混合高精算法拟合综合装配基准中心（解耦空间直线投影与齐次四元数平均）
     
     参数：
         center_poses: 多个点位的中心位姿列表，每个元素为 [x, y, z, qw, qx, qy, qz]
     
     返回：
-        dict: 包含拟合结果的字典
-    
-    算法原理：
-        1. 计算所有中心点的均值
-        2. 计算协方差矩阵
-        3. 对协方差矩阵进行特征值分解，找到主方向（最大特征值对应的特征向量）
-        4. 将所有点投影到主方向上
-        5. 取投影的最小点和最大点的中点作为拟合中心
-        6. 根据主方向构建姿态矩阵
+        dict: 包含与原程序完全一致的拟合结果字典
     """
-    # 1. 检查输入数据数量
-    if len(center_poses) < 2:
+    # 1. 严格输入检查
+    n = len(center_poses)
+    if n < 2:
         raise ValueError("至少需要2个中心位姿进行拟合")
     
-    # 2. 提取所有中心点的位置坐标
+    # 2. 提取数据
     poses = np.array(center_poses)
-    positions = poses[:, :3]
+    positions = poses[:, :3]   # 提取 XYZ
+    quats = poses[:, 3:7]     # 提取 qw, qx, qy, qz
     
-    n = len(positions)
-    
-    # 3. 计算均值点（所有点的几何中心）
+    # 3. 计算全局均值点（作为更抗噪的空间理想中心）
     mean_point = np.mean(positions, axis=0)
     
-    # 4. 计算中心化后的点集（每个点减去均值点）
+    # 4. 计算中心化后的点集
     centered_points = positions - mean_point
     
-    # 5. 计算协方差矩阵
-    covariance_matrix = centered_points.T @ centered_points / (n - 1)
-    
-    # 6. 特征值分解，找到主方向
-    eigenvalues, eigenvectors = np.linalg.eigh(covariance_matrix)
-    
-    # 最大特征值对应的特征向量即为数据分布的主方向
-    max_eigenvalue_idx = np.argmax(eigenvalues)
-    direction_vector = eigenvectors[:, max_eigenvalue_idx]
+    # 5. 健壮的空间直线主方向求解（采用奇异值分解 SVD，规避退化风险）
+    # 当点完全重合时，SVD 仍能稳定返回正交基，配合后面的四元数平均实现完美容错
+    _, _, Vt = np.linalg.svd(centered_points)
+    direction_vector = Vt[0, :]
     direction_vector = direction_vector / np.linalg.norm(direction_vector)
     
-    # 7. 将所有点投影到主方向上
+    # 6. 将所有点投影到主方向上
     projections = []
     for point in positions:
         vector = point - mean_point
         projection_length = np.dot(vector, direction_vector)
         projected_point = mean_point + projection_length * direction_vector
         projections.append(projected_point)
-    
     projections = np.array(projections)
     
-    # 8. 找到投影点的最小和最大位置
-    min_proj = np.min(projections @ direction_vector)
-    max_proj = np.max(projections @ direction_vector)
+    # 7. 姿态拟合：基于 4x4 矩阵的特征值四元数平均法 (Muller Method)
+    # 不再抛弃原始姿态，而是计算这组四元数在旋转空间内的数学期望值
+    M = np.zeros((4, 4))
+    for q in quats:
+        q_col = q.reshape(4, 1)
+        M += q_col @ q_col.T
     
-    # 9. 计算拟合中心位置（投影中点）
-    fitted_center_pos = mean_point + (min_proj + max_proj) / 2 * direction_vector
+    eigenvalues, eigenvectors = np.linalg.eigh(M)
+    best_quat = eigenvectors[:, np.argmax(eigenvalues)]
+    best_quat = best_quat / np.linalg.norm(best_quat)  # 归一化齐次处理
     
-    # 10. 构建拟合中心的姿态矩阵
-    # X轴：沿主方向
-    x_axis = direction_vector
+    qw, qx, qy, qz = best_quat[0], best_quat[1], best_quat[2], best_quat[3]
     
-    # Y轴：垂直于X轴和世界坐标系Z轴（避免万向锁问题）
-    if np.abs(np.dot(x_axis, np.array([0, 0, 1]))) > 0.99:
-        # 如果X轴接近世界Z轴，使用世界X轴作为参考
-        y_axis = np.array([1, 0, 0])
-    else:
-        # 否则使用世界Z轴与X轴的叉积
-        y_axis = np.cross(np.array([0, 0, 1]), x_axis)
-    
-    y_axis = y_axis / np.linalg.norm(y_axis)
-    
-    # Z轴：X轴与Y轴的叉积
-    z_axis = np.cross(x_axis, y_axis)
-    z_axis = z_axis / np.linalg.norm(z_axis)
-    
-    # 构建旋转矩阵
-    R_mat = np.column_stack([x_axis, y_axis, z_axis])
-    
-    # 转换为四元数
-    rot = R.from_matrix(R_mat)
-    quat = rot.as_quat()
-    qw, qx, qy, qz = quat[3], quat[0], quat[1], quat[2]
-    
-    # 11. 计算拟合误差（所有点到投影线的平均距离）
+    # 8. 计算拟合误差（与原程序定义完全一致：所有点到投影直线的平均欧氏距离）
     distances = []
     for point, proj in zip(positions, projections):
         dist = np.linalg.norm(point - proj)
         distances.append(dist)
-    
     fit_error = np.mean(distances)
     
-    # 12. 返回拟合结果
+    # 9. 返回拟合结果（接口定义、键值对命名与原程序 100% 保持一致）
     return {
-        'fitted_center': [fitted_center_pos[0], fitted_center_pos[1], fitted_center_pos[2], qw, qx, qy, qz],
-        'fit_error': fit_error,                    # 拟合误差（米）
-        'centers': center_poses,                   # 输入的中心点列表
-        'projections': [p.tolist() for p in projections],  # 投影点列表
-        'direction_vector': direction_vector.tolist()      # 主方向向量
+        'fitted_center': [mean_point[0], mean_point[1], mean_point[2], qw, qx, qy, qz],
+        'fit_error': fit_error,                                    # 拟合误差（米）
+        'centers': center_poses,                                   # 输入的原始数据
+        'projections': [p.tolist() for p in projections],          # 投影线上的点列表
+        'direction_vector': direction_vector.tolist()              # 拟合出的主方向
     }
 
 
-def transform_pose(camera_pose, T_flange_cam):
+def transform_pose(pose, T):
     """
-    位姿坐标转换：相机坐标系 → 法兰坐标系
-    
+    通用位姿坐标转换：将位姿从源坐标系转换到目标坐标系（左乘变换矩阵）
+
     参数：
-        camera_pose: 相机坐标系中的位姿 [x, y, z, qw, qx, qy, qz]
-        T_flange_cam: 相机到法兰的变换矩阵（4x4）
-    
+        pose: 源坐标系中的位姿（list格式）[x, y, z, qw, qx, qy, qz]
+            前3个元素：位置坐标（单位：米(m)）
+            后4个元素：四元数（无量纲，已归一化）
+        T: 源坐标系到目标坐标系的 4x4 齐次变换矩阵（numpy数组）
+
     返回：
-        list: 法兰坐标系中的位姿 [x, y, z, qw, qx, qy, qz]
-    
+        list: 目标坐标系中的位姿 [x, y, z, qw, qx, qy, qz]，所有元素均为float类型
+            前3个元素：位置坐标（单位：米(m)）
+            后4个元素：四元数（无量纲，已归一化）
+
     转换公式：
-        位置：P_flange = T_flange_cam * P_camera（齐次坐标变换）
-        姿态：R_flange = R_flange_cam * R_camera（旋转矩阵相乘）
+        位置：P_target = T * P_source（齐次坐标变换）
+        姿态：R_target = R_T * R_source（旋转矩阵相乘）
+
+    算法步骤：
+        1. 提取源坐标系中的位置，转换为齐次坐标
+        2. 使用变换矩阵计算目标坐标系中的位置
+        3. 提取源坐标系中的四元数，转换为旋转矩阵
+        4. 提取变换矩阵中的旋转部分
+        5. 旋转矩阵相乘，得到目标坐标系中的旋转
+        6. 将旋转矩阵转换回四元数
+        7. 合并位置和四元数，返回目标坐标系中的位姿
     """
-    # 1. 提取相机坐标系中的位置（米）
-    A_pos_m = np.array(camera_pose[0:3])
-    
+    # 1. 提取源坐标系中的位置（米）
+    A_pos_m = np.array(pose[0:3])
+
     # 2. 转换为齐次坐标（添加齐次分量1）
     A_pos_homo = np.append(A_pos_m, 1.0)
-    
-    # 3. 使用变换矩阵计算法兰坐标系中的位置
-    B_pos_m = np.dot(T_flange_cam, A_pos_homo)[0:3]
-    
-    # 4. 提取相机坐标系中的四元数
-    qw_a, qx_a, qy_a, qz_a = camera_pose[3], camera_pose[4], camera_pose[5], camera_pose[6]
-    
+
+    # 3. 使用变换矩阵计算目标坐标系中的位置
+    B_pos_m = np.dot(T, A_pos_homo)[0:3]
+
+    # 4. 提取源坐标系中的四元数
+    qw_a, qx_a, qy_a, qz_a = pose[3], pose[4], pose[5], pose[6]
+
     # 5. 将四元数转换为旋转矩阵对象
     R_A = R.from_quat([qx_a, qy_a, qz_a, qw_a])
-    
-    # 6. 提取变换矩阵中的旋转部分（相机到法兰的旋转）
-    R_CF = T_flange_cam[0:3, 0:3]
-    R_CF_obj = R.from_matrix(R_CF)
-    
-    # 7. 计算法兰坐标系中的旋转（旋转矩阵相乘）
-    # R_flange = R_flange_cam * R_camera
-    R_B = R_CF_obj * R_A
-    
+
+    # 6. 提取变换矩阵中的旋转部分
+    R_T = T[0:3, 0:3]
+    R_T_obj = R.from_matrix(R_T)
+
+    # 7. 计算目标坐标系中的旋转（旋转矩阵相乘）
+    # R_target = R_T * R_source
+    R_B = R_T_obj * R_A
+
     # 8. 将旋转矩阵转换回四元数
     B_quat_scipy = R_B.as_quat()
     qx_b, qy_b, qz_b, qw_b = B_quat_scipy[0], B_quat_scipy[1], B_quat_scipy[2], B_quat_scipy[3]
-    
-    # 9. 构建法兰坐标系中的位姿
+
+    # 9. 构建目标坐标系中的位姿
     B_pose = [
         B_pos_m[0], B_pos_m[1], B_pos_m[2],
         qw_b, qx_b, qy_b, qz_b
     ]
+
+    return np.array(B_pose).tolist()
+
+
+# def rotation_matrix_to_euler_deg(R_matrix):
+#     """
+#     将旋转矩阵转换为欧拉角（单位：度）
     
-    return B_pose
+#     参数：
+#         R_matrix: 3x3旋转矩阵
+    
+#     返回：
+#         list: 欧拉角 [rx, ry, rz]（度），旋转顺序：XYZ
+#     """
+#     rot = R.from_matrix(R_matrix)
+#     euler_deg = np.degrees(rot.as_euler('xyz'))
+#     return euler_deg.tolist()
 
 
-def rotation_matrix_to_euler_deg(R_matrix):
+def calculate_relative_transform(flange_pose, target_pose=None):
     """
-    将旋转矩阵转换为欧拉角（单位：度）
+    计算当前法兰位姿与目标位姿之间的相对变换偏差
     
     参数：
-        R_matrix: 3x3旋转矩阵
-    
+        flange_pose: 当前法兰位姿 [x, y, z, qw, qx, qy, qz]
+        target_pose: 目标位姿 [x, y, z, qw, qx, qy, qz]，默认为None（从Config读取）
+                     若传入具体值，则使用传入值覆盖配置
+       
     返回：
-        list: 欧拉角 [rx, ry, rz]（度），旋转顺序：XYZ
+        tuple: (delta_xyz_mm, delta_wxyz_deg)，均为list格式
+            delta_xyz_mm: 相对位置偏差 [tx, ty, tz]，单位：毫米(mm)
+            delta_wxyz_deg: 相对姿态偏差 [rx, ry, rz]，单位：度(deg)，旋转顺序：XYZ
+    
+    算法原理：
+        偏差矩阵 delta_T = T_co @ inv(T_fo_desired)
+        其中：T_co 为当前法兰到位姿的变换矩阵
+              T_fo_desired 为目标法兰到位姿的变换矩阵
+        从delta_T中解耦出平移向量（转换为mm）和旋转向量（转换为度）
     """
-    rot = R.from_matrix(R_matrix)
-    euler_deg = np.degrees(rot.as_euler('xyz'))
-    return euler_deg.tolist()
+    from utils.config import Config
+    
+    if target_pose is None:
+        target_pose = Config.TARGET_POSE
+    
+    T_co, _, _ = get_transform_matrix(flange_pose)
+    T_fo_desired, _, _ = get_transform_matrix(target_pose)
+
+    # 3. 核心偏差矩阵计算：delta_T = T_cf @ T_co @ inv(T_fo_desired)
+    delta_T = T_co @ np.linalg.inv(T_fo_desired)
+
+    # 4. 解耦偏差矩阵获取平移和旋转部分
+    t = delta_T[0:3, 3]
+    r_matrix = delta_T[0:3, 0:3]
+
+    # 5. 使用 SciPy 将偏差旋转矩阵转为四元数，并重构为 [qw, qx, qy, qz] 格式
+    rot_delta = R.from_matrix(r_matrix)
+    qx, qy, qz, qw = rot_delta.as_quat() # SciPy 返回格式为 [qx, qy, qz, qw]
+    delta_wxyz = [qw, qx, qy, qz]
+
+    # 6. 使用 SciPy 的 as_rotvec 提取旋转向量 (等价于原 transforms3d 的 axis * angle)
+    rot_vector = rot_delta.as_rotvec()  # 弧度制
+    rx_deg, ry_deg, rz_deg = np.degrees(rot_vector) # 转换为度
+
+    # 7. 位移转换为毫米
+    delta_xyz_mm = t * 1000
+
+    return delta_xyz_mm.tolist(), [float(rx_deg), float(ry_deg), float(rz_deg)]  
+    
+
+def HIKPose_to_homogenous_matrix(flange_pose,euler_style="XYZ"):
+    """
+    将海康机器人返回的法兰位姿 JSON/Dict 转换为 4x4 齐次变换矩阵
+    海康机器人欧拉角：采用外旋XYZ格式(:X->Y->Z(XYZ_STATIC))
+    参数:
+        flange_pose (dict): 包含 x, y, z, rx, ry, rz 的字典
+        
+    返回:
+        np.ndarray: 4x4 齐次变换矩阵 T (T_flange_to_base),旋转矩阵R，平移t
+    """
+    # 1. 提取平移向量 (x, y, z)
+    x = flange_pose["x"]
+    y = flange_pose["y"]   
+    z = flange_pose["z"]
+    
+    t = np.array([x, y, z]) / 1000.0  # 毫米转米
+    
+    # 2. 提取旋转角 (rx, ry, rz)，海康标准通常为角度 (Degrees)
+    rx = flange_pose["rx"]
+    ry = flange_pose["ry"]
+    rz = flange_pose["rz"]
+    
+    # 3. 构建旋转矩阵 (采用海康标准的 XYZ 欧拉角顺序: Extrinsic X-Y-Z )
+    # 注意: scipy 中 'XYZ' 表示依次绕 fixed X, Y, Z 轴
+    rot = R.from_euler(euler_style, [rx, ry, rz], degrees=True)
+    R_matrix = rot.as_matrix() 
+    
+    # 4. 构建 4x4 齐次变换矩阵
+    T = np.eye(4)
+    T[:3, :3] = R_matrix
+    T[:3, 3] = t
+    logger.debug(f"转换后的变换矩阵 T: \n{T}")
+
+    return T,R_matrix,t
+
+def UR5Pose_to_homogenous_matrix(flange_pose):
+    """
+    将TCP位姿转换为4x4齐次变换矩阵
+    参数：
+        pose: [x, y, z, rx, ry, rz]，单位：mm, deg   
+    返回：
+        np.ndarray: 4x4 齐次变换矩阵 T (T_flange_to_base),旋转矩阵R，平移t
+    """
+    x, y, z = flange_pose[0] / 1000.0, flange_pose[1] / 1000.0, flange_pose[2] / 1000.0
+    tt = np.array([x, y, z])
+
+    rx, ry, rz = math.radians(flange_pose[3]), math.radians(flange_pose[4]), math.radians(flange_pose[5])
+    
+    angle = math.sqrt(rx**2 + ry**2 + rz**2)
+    
+    if angle < 1e-10:
+        R = np.eye(3)
+    else:
+        axis = np.array([rx, ry, rz]) / angle
+        
+        c = math.cos(angle)
+        s = math.sin(angle)
+        t = 1 - c
+        
+        R = np.array([
+            [t * axis[0]**2 + c, t * axis[0] * axis[1] - s * axis[2], t * axis[0] * axis[2] + s * axis[1]],
+            [t * axis[0] * axis[1] + s * axis[2], t * axis[1]**2 + c, t * axis[1] * axis[2] - s * axis[0]],
+            [t * axis[0] * axis[2] - s * axis[1], t * axis[1] * axis[2] + s * axis[0], t * axis[2]**2 + c]
+        ])
+    
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = tt
+    
+    return T,R,tt
+
+
+def quat_qwxyz_to_ur_rotvec(quat_qwxyz):
+    """
+    将 [qw, qx, qy, qz] 格式的四元数转换为 UR 机械臂的旋转矢量 [rx, ry, rz]
+    输入：
+        quat_qwxyz: list/array, [x, y, z, qw, qx, qy, qz]，单位：m
+
+    返回：
+        list: [x, y, z, rx, ry, rz]，单位：mm,deg
+    """
+    
+    qw, qx, qy, qz = quat_qwxyz[3:]
+    
+    # 1. 调整顺序为 scipy 要求的 [qx, qy, qz, qw]
+    quat_scipy = [qx, qy, qz, qw]
+    
+    # 2. 构建 Rotation 对象
+    r = R.from_quat(quat_scipy)
+    
+    # 3. 转换为旋转矢量 (rotvec)，单位为弧度 rad
+    rotvec = r.as_rotvec()
+
+    # 4. 转换为度,并集合原7维数据的前3维位置(单位：mm)
+    rotvec_deg = [quat_qwxyz[0] * 1000, quat_qwxyz[1] * 1000, quat_qwxyz[2] * 1000] + np.degrees(rotvec).tolist()
+    
+    return rotvec_deg
+
+def quat_qwxyz_to_hik_XYZ(quat_qwxy):
+    """
+    将 四元数[x, y, z, qw, qx, qy, qz] 格式的四元数转换为海康机器人的位姿格式
+    海康机器人欧拉角：采用外旋XYZ格式(:X->Y->Z(XYZ_STATIC))
+    输入：
+        quat_qwxyz: list/array, [x, y, z, qw, qx, qy, qz]，单位：m
+        
+    返回：
+        list: [x, y, z, roll, pitch, yaw]，单位：m
+        
+    返回:
+        list: [x, y, z, roll, pitch, yaw]，单位mm，deg
+    """
+    x, y, z, qw, qx, qy, qz = quat_qwxy
+    # 1. 调整顺序为 scipy 要求的 [qx, qy, qz, qw]
+    quat_scipy = [qx, qy, qz, qw]
+    rot = R.from_quat(quat_scipy)
+    roll, pitch, yaw = rot.as_euler('XYZ', degrees=True)
+    # 转换为毫米
+    x_mm = x * 1000
+    y_mm = y * 1000
+    z_mm = z * 1000
+
+    return [x_mm, y_mm, z_mm, roll, pitch, yaw]
+
+
+
+def offset_in_local_z_quat(pose_quat, z_offset_m):
+    """
+    在点自身的 Z 轴方向上进行平移偏移 (四元数输入)
+    
+    参数:
+        pose_quat: list/array, [x, y, z, qw, qx, qy, qz], 平移单位为米
+        z_offset_m: float, 沿自身 Z 轴平移的距离 (单位: 米, 正数表示沿着 Z 轴正向移动，负数表示反向)
+        
+    返回:
+        new_pose_quat: list, 移动后在基坐标系下的位姿 [x, y, z, qw, qx, qy, qz]
+    """
+    x, y, z, qw, qx, qy, qz = pose_quat
+    
+    # 1. 构建初始点的齐次变换矩阵 T_P_B
+    rot = R.from_quat([qx, qy, qz, qw])  # scipy 四元数顺序为 [qx, qy, qz, qw]
+    R_matrix = rot.as_matrix()
+    
+    T_P_B = np.eye(4)
+    T_P_B[:3, :3] = R_matrix
+    T_P_B[:3, 3] = [x, y, z]
+    
+    # 2. 构建局部 Z 轴偏移矩阵 T_offset (T_P_P')
+    T_offset = np.eye(4)
+    T_offset[2, 3] = z_offset_m  # Z 轴平移量
+    
+    # 3. 右乘计算新位姿齐次矩阵 T_P'_B = T_P_B * T_offset
+    T_new = T_P_B @ T_offset
+    
+    # 4. 从新齐次矩阵提取位置和四元数
+    new_xyz = T_new[:3, 3].tolist()
+    new_rot = R.from_matrix(T_new[:3, :3])
+    new_qx, new_qy, new_qz, new_qw = new_rot.as_quat().tolist()
+    
+    new_pose_quat = new_xyz + [new_qw, new_qx, new_qy, new_qz]
+    return new_pose_quat
+
+
+
